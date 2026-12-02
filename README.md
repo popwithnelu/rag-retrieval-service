@@ -12,6 +12,9 @@ chunk and embed them, and query them by semantic similarity.
 - **Document management** — `GET /documents` lists ingested docs with chunk
   counts, `DELETE /documents/{doc_id}` removes a doc's chunks, and `/search`
   accepts an optional `min_score` to filter out weak matches
+- **Filtered search & stats** — `/search` accepts an optional `doc_id` to
+  search within a single document, and `GET /stats` returns total documents,
+  total chunks, and average chunks per document
 - **pgvector-ready design** — the store interface maps directly to PostgreSQL +
   pgvector (`embedding <=> query` cosine search; see `app/store.py`)
 - **Recall@k evaluation** — `python -m scripts.evaluate_recall`
@@ -28,6 +31,9 @@ curl -X POST localhost:8000/ingest-samples
 curl -X POST localhost:8000/search -H 'Content-Type: application/json' \
   -d '{"query": "storing vectors in postgres", "k": 3, "min_score": 0.1}'
 curl localhost:8000/documents
+curl localhost:8000/stats
+curl -X POST localhost:8000/search -H 'Content-Type: application/json' \
+  -d '{"query": "vectors", "k": 3, "doc_id": "my-doc"}'
 curl -X DELETE localhost:8000/documents/my-doc
 python -m scripts.evaluate_recall
 ```
