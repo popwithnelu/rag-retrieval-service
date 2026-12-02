@@ -26,9 +26,11 @@ class InMemoryStore:
                               "embedding": self.embedder.embed(ch)})
         return len(chunks)
 
-    def search(self, query: str, k: int = 5, min_score: float = 0.0) -> list[dict]:
+    def search(self, query: str, k: int = 5, min_score: float = 0.0,
+               doc_id: str | None = None) -> list[dict]:
         q = self.embedder.embed(query)
-        scored = sorted(self.rows, key=lambda r: -_cosine(q, r["embedding"]))
+        rows = [r for r in self.rows if doc_id is None or r["doc_id"] == doc_id]
+        scored = sorted(rows, key=lambda r: -_cosine(q, r["embedding"]))
         results = []
         for r in scored:
             score = _cosine(q, r["embedding"])
@@ -39,6 +41,17 @@ class InMemoryStore:
             if len(results) >= k:
                 break
         return results
+
+    def stats(self) -> dict:
+        docs = self.list_documents()
+        total_chunks = len(self.rows)
+        total_docs = len(docs)
+        return {
+            "total_documents": total_docs,
+            "total_chunks": total_chunks,
+            "avg_chunks_per_document": round(total_chunks / total_docs, 2) if total_docs else 0.0,
+            "documents": docs,
+        }
 
     def list_documents(self) -> list[dict]:
         counts: dict[str, int] = {}
