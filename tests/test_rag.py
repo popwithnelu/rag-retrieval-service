@@ -64,10 +64,39 @@ def test_api_documents_list_and_delete():
     assert not any(d["doc_id"] == "tmp-doc" for d in docs)
 
 
+def test_store_doc_filter_and_stats():
+    store = InMemoryStore(HashingEmbedder())
+    store.add("cats", chunk_text("Cats are small domestic animals that sleep a lot."))
+    store.add("stocks", chunk_text("Stocks and bonds are financial instruments traded on markets."))
+    # doc_id filter restricts search to a single document.
+    filtered = store.search("animals markets instruments", k=5, doc_id="stocks")
+    assert filtered and all(r["doc_id"] == "stocks" for r in filtered)
+    assert store.search("anything", k=5, doc_id="missing") == []
+    stats = store.stats()
+    assert stats["total_documents"] == 2
+    assert stats["total_chunks"] == 2
+    assert stats["avg_chunks_per_document"] == 1.0
+    empty = InMemoryStore(HashingEmbedder()).stats()
+    assert empty == {"total_documents": 0, "total_chunks": 0,
+                     "avg_chunks_per_document": 0.0, "documents": []}
+
+
+def test_api_stats_and_filtered_search():
+    client = TestClient(app)
+    client.post("/ingest", json={"doc_id": "stats-doc", "text": "Embeddings turn text into vectors for search."})
+    try:
+        stats = client.get("/stats").json()
+        assert stats["total_documents"] >= 1 and stats["total_chunks"] >= 1
+        results = client.post("/search", json={"query": "vectors", "k": 3, "doc_id": "stats-doc"}).json()["results"]
+        assert results and all(r["doc_id"] == "stats-doc" for r in results)
+    finally:
+        client.delete("/documents/stats-doc")
+
+
 def test_api_ingest_and_search():
     client = TestClient(app)
     assert client.get("/health").json()["status"] == "ok"
-    r = client.post("/ingest", json={"doc_id": "d1", "text": "FastAPI is a Python web framework for building APIs."})
+    r = client.post("/ingest", json={"doc_id": "hello-doc", "text": "Hello world, this is a test document about cats."})
     assert r.json()["chunks_added"] >= 1
-    results = client.post("/search", json={"query": "python web framework", "k": 3}).json()["results"]
-    assert results and results[0]["doc_id"] == "d1"
+    results = client.post("/search", json={"query": "cats", "k": 3}).json()["results"]
+    assert results and results[0]["doc_id"] == "hello-doc"
