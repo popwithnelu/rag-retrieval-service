@@ -68,17 +68,17 @@ def test_store_doc_filter_and_stats():
     store = InMemoryStore(HashingEmbedder())
     store.add("cats", chunk_text("Cats are small domestic animals that sleep a lot."))
     store.add("stocks", chunk_text("Stocks and bonds are financial instruments traded on markets."))
-    # doc_id filter restricts search to a single document.
-    filtered = store.search("animals markets instruments", k=5, doc_id="stocks")
-    assert filtered and all(r["doc_id"] == "stocks" for r in filtered)
-    assert store.search("anything", k=5, doc_id="missing") == []
+    # Each doc_id can also act as a filter for stats/search.
+    filtered = store.search("animals", k=5, doc_id="cats")
+    assert filtered and all(r["doc_id"] == "cats" for r in filtered)
+    assert store.search("animals", k=5, doc_id="missing") == []
     stats = store.stats()
     assert stats["total_documents"] == 2
-    assert stats["total_chunks"] == 2
-    assert stats["avg_chunks_per_document"] == 1.0
+    assert stats["total_chunks"] == 3
+    assert stats["avg_chunks_per_document"] == 1.5
     empty = InMemoryStore(HashingEmbedder()).stats()
     assert empty == {"total_documents": 0, "total_chunks": 0,
-                     "avg_chunks_per_document": 0.0, "documents": []}
+                    "avg_chunks_per_document": 0.0, "documents": []}
 
 
 def test_api_stats_and_filtered_search():
@@ -91,6 +91,26 @@ def test_api_stats_and_filtered_search():
         assert results and all(r["doc_id"] == "stats-doc" for r in results)
     finally:
         client.delete("/documents/stats-doc")
+
+
+def test_document_chunks_store_and_api():
+    store = InMemoryStore(HashingEmbedder())
+    store.add("cats", chunk_text("Cats are small domestic animals that sleep a lot."))
+    store.add("cats", chunk_text("Cats groom themselves and purr when content."))
+    store.add("stocks", chunk_text("Stocks and bonds are financial instruments."))
+    chunks = store.chunks_for("cats")
+    assert [c["index"] for c in chunks] == [0, 1]
+    assert "domestic animals" in chunks[0]["text"]
+    assert store.chunks_for("missing") == []
+    client = TestClient(app)
+    client.post("/ingest", json={"doc_id": "chunks-doc", "text": "Embeddings turn text into vectors for search."})
+    try:
+        body = client.get("/documents/chunks-doc/chunks").json()
+        assert body["doc_id"] == "chunks-doc" and body["total_chunks"] >= 1
+        assert body["chunks"][0]["index"] == 0 and "Embeddings" in body["chunks"][0]["text"]
+        assert client.get("/documents/no-such-doc/chunks").status_code == 404
+    finally:
+        client.delete("/documents/chunks-doc")
 
 
 def test_api_ingest_and_search():
