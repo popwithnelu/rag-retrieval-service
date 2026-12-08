@@ -1,6 +1,6 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from .chunking import chunk_text
@@ -47,6 +47,14 @@ def stats():
 @app.get("/documents")
 def list_documents():
     return {"documents": store.list_documents()}
+
+
+@app.get("/documents/{doc_id}/chunks")
+def document_chunks(doc_id: str):
+    chunks = store.chunks_for(doc_id)
+    if not chunks:
+        raise HTTPException(status_code=404, detail="document not found")
+    return {"doc_id": doc_id, "total_chunks": len(chunks), "chunks": chunks}
 
 
 @app.delete("/documents/{doc_id}")
