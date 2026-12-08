@@ -2,12 +2,12 @@
 
 InMemoryStore is the offline default. In production the same interface maps
 to PostgreSQL + pgvector, e.g.:
-
     CREATE EXTENSION IF NOT EXISTS vector;
     CREATE TABLE chunks (id serial PRIMARY KEY, doc_id text, text text,
                          embedding vector(256));
     -- query: SELECT text FROM chunks ORDER BY embedding <=> $1 LIMIT $2;
 """
+
 import math
 
 
@@ -52,6 +52,10 @@ class InMemoryStore:
             "avg_chunks_per_document": round(total_chunks / total_docs, 2) if total_docs else 0.0,
             "documents": docs,
         }
+
+    def chunks_for(self, doc_id: str) -> list[dict]:
+        return [{"index": i, "text": r["text"]}
+                for i, r in enumerate(r for r in self.rows if r["doc_id"] == doc_id)]
 
     def list_documents(self) -> list[dict]:
         counts: dict[str, int] = {}
