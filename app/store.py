@@ -2,12 +2,12 @@
 
 InMemoryStore is the offline default. In production the same interface maps
 to PostgreSQL + pgvector, e.g.:
+
     CREATE EXTENSION IF NOT EXISTS vector;
     CREATE TABLE chunks (id serial PRIMARY KEY, doc_id text, text text,
                          embedding vector(256));
     -- query: SELECT text FROM chunks ORDER BY embedding <=> $1 LIMIT $2;
 """
-
 import math
 
 
@@ -41,6 +41,31 @@ class InMemoryStore:
             if len(results) >= k:
                 break
         return results
+
+    def build_context(self, query: str, k: int = 5, min_score: float = 0.0,
+                      doc_id: str | None = None, max_chars: int = 2000) -> dict:
+        """Assemble search hits into a cited context block for an LLM prompt.
+
+        Only whole chunks that fit within ``max_chars`` are included, in
+        relevance order, so the prompt never ends mid-sentence. Each chunk
+        gets a ``[n]`` citation marker matching the returned sources list.
+        """
+        if max_chars < 1:
+            raise ValueError("max_chars must be at least 1")
+        blocks, sources, truncated = [], [], False
+        for hit in self.search(query, k, min_score, doc_id):
+            marker = len(sources) + 1
+            block = f"[{marker}] ({hit['doc_id']}) {hit['text']}"
+            joined = "\n\n".join(blocks + [block])
+            if len(joined) > max_chars:
+                truncated = True
+                continue
+            blocks.append(block)
+            sources.append({"citation": marker, "doc_id": hit["doc_id"],
+                            "score": hit["score"]})
+        return {"query": query, "context": "\n\n".join(blocks),
+                "sources": sources, "chunks_used": len(sources),
+                "truncated": truncated}
 
     def stats(self) -> dict:
         docs = self.list_documents()

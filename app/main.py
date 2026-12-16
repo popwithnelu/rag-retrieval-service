@@ -23,6 +23,10 @@ class SearchRequest(BaseModel):
     doc_id: str | None = None
 
 
+class ContextRequest(SearchRequest):
+    max_chars: int = 2000
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "chunks": len(store.rows)}
@@ -37,6 +41,15 @@ def ingest(req: IngestRequest):
 @app.post("/search")
 def search(req: SearchRequest):
     return {"results": store.search(req.query, req.k, req.min_score, req.doc_id)}
+
+
+@app.post("/context")
+def context(req: ContextRequest):
+    try:
+        return store.build_context(req.query, req.k, req.min_score,
+                                   req.doc_id, req.max_chars)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.get("/stats")
