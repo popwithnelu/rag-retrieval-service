@@ -146,3 +146,31 @@ def test_build_context_citations_budget_and_api():
         assert client.post("/context", json={"query": "x", "max_chars": 0}).status_code == 400
     finally:
         client.delete("/documents/ctx-doc")
+
+
+def test_search_mmr_diversity_and_api():
+    import pytest
+    store = InMemoryStore(HashingEmbedder())
+    store.add("cats-a", chunk_text("Cats are small domestic animals that sleep a lot."))
+    store.add("cats-b", chunk_text("Cats are small domestic animals that sleep all day."))
+    store.add("stocks", chunk_text("Stocks and bonds are financial instruments traded on markets."))
+    # Pure relevance: the two near-duplicate cat chunks come first.
+    relevant = store.search_mmr("domestic animals that sleep", k=3, lambda_mult=1.0)
+    assert [r["doc_id"] for r in relevant[:2]] == ["cats-a", "cats-b"]
+    assert all("mmr_score" in r for r in relevant)
+    # Pure diversity: after the top hit, the dissimilar chunk wins second place.
+    diverse = store.search_mmr("domestic animals that sleep", k=3, lambda_mult=0.0)
+    assert diverse[0]["doc_id"] == "cats-a"
+    assert diverse[1]["doc_id"] == "stocks"
+    with pytest.raises(ValueError):
+        store.search_mmr("cats", lambda_mult=1.5)
+    with pytest.raises(ValueError):
+        store.search_mmr("cats", k=0)
+    client = TestClient(app)
+    client.post("/ingest", json={"doc_id": "mmr-doc", "text": "Diverse retrieval avoids duplicate passages."})
+    try:
+        body = client.post("/search/mmr", json={"query": "diverse retrieval", "k": 1, "doc_id": "mmr-doc"}).json()
+        assert body["results"][0]["doc_id"] == "mmr-doc"
+        assert client.post("/search/mmr", json={"query": "x", "lambda_mult": 2}).status_code == 400
+    finally:
+        client.delete("/documents/mmr-doc")
