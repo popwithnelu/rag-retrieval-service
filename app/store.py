@@ -42,6 +42,49 @@ class InMemoryStore:
                 break
         return results
 
+    def search_mmr(self, query: str, k: int = 5, lambda_mult: float = 0.5,
+                   min_score: float = 0.0,
+                   doc_id: str | None = None) -> list[dict]:
+        """Maximal Marginal Relevance search: relevant *and* diverse hits.
+
+        Plain top-k search often returns near-duplicate chunks of the same
+        passage. MMR picks each next chunk by trading relevance to the query
+        against similarity to chunks already chosen:
+
+            score = lambda_mult * relevance
+                    - (1 - lambda_mult) * max_similarity_to_selected
+
+        ``lambda_mult=1`` is pure relevance (same order as ``search``);
+        ``lambda_mult=0`` maximises diversity after the first pick. Each
+        result carries its ``mmr_score`` alongside the cosine ``score``.
+        """
+        if k < 1:
+            raise ValueError("k must be at least 1")
+        if not 0.0 <= lambda_mult <= 1.0:
+            raise ValueError("lambda_mult must be between 0 and 1")
+        q = self.embedder.embed(query)
+        candidates = []
+        for r in self.rows:
+            if doc_id is not None and r["doc_id"] != doc_id:
+                continue
+            relevance = _cosine(q, r["embedding"])
+            if relevance >= min_score:
+                candidates.append((relevance, r))
+        selected: list[tuple[float, float, dict]] = []
+        while candidates and len(selected) < k:
+            best = None
+            for relevance, r in candidates:
+                redundancy = max((_cosine(r["embedding"], s[2]["embedding"])
+                                  for s in selected), default=0.0)
+                mmr = lambda_mult * relevance - (1 - lambda_mult) * redundancy
+                if best is None or mmr > best[0]:
+                    best = (mmr, relevance, r)
+            selected.append(best)
+            candidates = [(rel, r) for rel, r in candidates if r is not best[2]]
+        return [{"doc_id": r["doc_id"], "text": r["text"],
+                 "score": round(relevance, 4), "mmr_score": round(mmr, 4)}
+                for mmr, relevance, r in selected]
+
     def build_context(self, query: str, k: int = 5, min_score: float = 0.0,
                       doc_id: str | None = None, max_chars: int = 2000) -> dict:
         """Assemble search hits into a cited context block for an LLM prompt.

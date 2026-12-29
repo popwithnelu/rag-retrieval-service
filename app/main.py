@@ -27,6 +27,10 @@ class ContextRequest(SearchRequest):
     max_chars: int = 2000
 
 
+class MmrSearchRequest(SearchRequest):
+    lambda_mult: float = 0.5
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "chunks": len(store.rows)}
@@ -41,6 +45,16 @@ def ingest(req: IngestRequest):
 @app.post("/search")
 def search(req: SearchRequest):
     return {"results": store.search(req.query, req.k, req.min_score, req.doc_id)}
+
+
+@app.post("/search/mmr")
+def search_mmr(req: MmrSearchRequest):
+    try:
+        results = store.search_mmr(req.query, req.k, req.lambda_mult,
+                                   req.min_score, req.doc_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"results": results}
 
 
 @app.post("/context")
