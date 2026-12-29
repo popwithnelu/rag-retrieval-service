@@ -22,6 +22,10 @@ chunk and embed them, and query them by semantic similarity.
   cited context block ready to drop into an LLM prompt: each chunk is marked
   `[n] (doc_id)`, only whole chunks fitting the `max_chars` budget are kept,
   and the response lists the matching sources plus a `truncated` flag
+- **Diverse retrieval (MMR)** — `POST /search/mmr` ranks by Maximal Marginal
+  Relevance, trading relevance against similarity to chunks already chosen,
+  so near-duplicate passages don't crowd out different ones
+  (`lambda_mult=1` is pure relevance, `0` maximises diversity)
 - **pgvector-ready design** — the store interface maps directly to PostgreSQL +
   pgvector (`embedding <=> query` cosine search; see `app/store.py`)
 - **Recall@k evaluation** — `python -m scripts.evaluate_recall`
@@ -39,6 +43,8 @@ curl -X POST localhost:8000/search -H 'Content-Type: application/json' \
   -d '{"query": "storing vectors in postgres", "k": 3, "min_score": 0.1}'
 curl -X POST localhost:8000/context -H 'Content-Type: application/json' \
   -d '{"query": "storing vectors in postgres", "k": 3, "max_chars": 1200}'
+curl -X POST localhost:8000/search/mmr -H 'Content-Type: application/json' \
+  -d '{"query": "storing vectors in postgres", "k": 3, "lambda_mult": 0.5}'
 curl localhost:8000/documents
 curl localhost:8000/documents/my-doc/chunks
 curl localhost:8000/stats
